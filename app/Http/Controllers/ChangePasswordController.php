@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\ChangePasswordRequest;
 use App\Models\User;
+use App\Support\LoginAudit;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -34,14 +35,21 @@ class ChangePasswordController extends Controller
             return back()->withErrors(['old_password' => 'User not found or account not active!']);
         }
 
-        if ($old !== $user->password_hash && ! password_verify($old, $user->password_hash)) {
+        // A plain-text match is only accepted while the stored password was never hashed.
+        if (! $user->hasPlainTextPassword($old) && ! password_verify($old, $user->password_hash)) {
             return back()->withErrors(['old_password' => 'Old password is incorrect!']);
         }
 
         $user->password_hash = password_hash($request->validated('new_password'), PASSWORD_BCRYPT);
         $user->save();
+        LoginAudit::record($request, LoginAudit::PASSWORD_CHANGED, $user->username, $user->user_id);
 
         $request->session()->forget('password_change_username');
+
+        // Changed from the menu while logged in: stay logged in. First-login change: log in with it now.
+        if (Auth::check()) {
+            return redirect()->route('dashboard')->with('success', 'Password updated successfully!');
+        }
 
         return redirect()->route('login')->with('success', 'Password updated successfully! Please log in.');
     }

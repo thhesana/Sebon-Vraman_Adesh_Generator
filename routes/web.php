@@ -15,6 +15,7 @@ use App\Http\Controllers\InternationalTadaController;
 use App\Http\Controllers\InternationalTadaReportController;
 use App\Http\Controllers\LevelMasterController;
 use App\Http\Controllers\OldInternationalTadaController;
+use App\Http\Controllers\UserController;
 use App\Http\Controllers\UsdRateController;
 use Illuminate\Support\Facades\Route;
 
@@ -44,6 +45,14 @@ Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 
 // ---- Application ---------------------------------------------------------
 Route::middleware('auth')->group(function () {
+    // Login users: read-only list for everyone (super admins never listed) …
+    Route::get('/users', [UserController::class, 'index'])->name('users.index');
+    // … adding them: super admins only (Users.IsSuperadmin = 1)
+    Route::middleware('can:superadmin')->group(function () {
+        Route::get('/users/create', [UserController::class, 'create'])->name('users.create');
+        Route::post('/users', [UserController::class, 'store'])->name('users.store');
+    });
+
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
 
     // USD rate

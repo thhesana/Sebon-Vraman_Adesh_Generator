@@ -29,7 +29,7 @@ class OldInternationalTadaController extends Controller
         $records = OldInternationalTada::query()
             ->with(['employee', 'country', 'city', 'fiscalYear'])
             ->search($search)
-            ->newestFirst()
+            ->byRank()
             ->paginate(self::PER_PAGE)
             ->withQueryString();
 

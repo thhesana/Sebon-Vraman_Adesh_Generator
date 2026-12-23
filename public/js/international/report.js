@@ -54,7 +54,10 @@ function exportExcel() {
     var rows = [];
 
     rows.push([window.APP.title || 'विदेश भ्रमण भत्ता (International TADA) विवरण']);
-    rows.push(['आर्थिक वर्ष:', fyName, '', window.APP.grandTotalLabel || 'Grand Total USD:', grandTotal]);
+    // Pages without a summed amount (the summary) pass an empty grandTotal: show the fiscal year only.
+    rows.push(grandTotal
+        ? ['आर्थिक वर्ष:', fyName, '', window.APP.grandTotalLabel || 'Grand Total USD:', grandTotal]
+        : ['आर्थिक वर्ष:', fyName]);
     rows.push(['मुद्रण मिति:', new Date().toLocaleDateString()]);
     rows.push([]);
 

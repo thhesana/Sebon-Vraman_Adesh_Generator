@@ -15,6 +15,8 @@
                 <x-form-field name="designationType" label="Position Name (English)" placeholder="Example: Director" maxlength="200" />
                 <x-form-field name="designationTypeInNepali" label="Position Name (Nepali)" placeholder="उदाहरण: निर्देशक" :required="false"
                               maxlength="200" lang="ne" help="Printed as “पद” on the travel orders." />
+                <x-form-field name="position_rank" label="Rank" type="number" :required="false" placeholder="Example: 6"
+                              min="1" max="999" step="1" help="1 = highest. Positions with the same rank are equal; reports sorted by designation follow this order." />
             </div>
 
             <div class="card-footer d-flex justify-content-end gap-2">

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\ContactDirectory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
@@ -160,6 +161,35 @@ class OldInternationalTada extends Model
             ->when(($f['extra33'] ?? '') === '0', fn ($q) => $q->whereDoesntHave('country', fn ($c) => $c->where('extra33percent_country', 1)))
             ->when($has($f['date_from'] ?? ''), fn ($q) => $q->where('travelDateStartBS', '>=', $f['date_from']))
             ->when($has($f['date_to'] ?? ''), fn ($q) => $q->where('travelDateEndBS', '<=', $f['date_to']));
+    }
+
+    /**
+     * List order: the office seniority rank (emp_rank of the staff contact directory, the one shown at
+     * /contact/), then, for anyone not in that directory, position by its Position Master rank (position_rank), then employee name A–Z,
+     * then trips newest first. The directory (ContactDirectory) is skipped when it is missing or unreadable.
+     */
+    public function scopeByRank(Builder $query): void
+    {
+        $table = ContactDirectory::table();
+        if ($table) {
+            $rank = "(SELECT TOP 1 TRY_CAST(c.emp_rank AS DECIMAL(18, 2)) FROM {$table} c WHERE c.Emp_code = Old_International_tada.EmpPersonalCode)";
+            $query->orderByRaw("CASE WHEN {$rank} IS NULL THEN 1 ELSE 0 END")->orderByRaw($rank);
+        }
+
+        $positionRank = '(SELECT d.position_rank FROM DesignationTypeMaster d WHERE d.id = Old_International_tada.Designation_id)';
+        $query->orderByRaw("CASE WHEN {$positionRank} IS NULL THEN 1 ELSE 0 END")
+            ->orderByRaw($positionRank)
+            ->byEmployeeName();
+    }
+
+    /** Employee name A–Z, then each employee's trips newest first. */
+    public function scopeByEmployeeName(Builder $query): void
+    {
+        $query->orderBy(
+            Employee::query()->select('EmpName')
+                ->whereColumn('Employee_Information.EmpPersonalCode', 'Old_International_tada.EmpPersonalCode')
+                ->limit(1)
+        )->newestFirst();
     }
 
     public function scopeNewestFirst(Builder $query): void

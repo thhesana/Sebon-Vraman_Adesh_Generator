@@ -79,3 +79,19 @@
 
     @page { size: A4 landscape; margin: 12mm 10mm; }
 }
+
+/* Summary sorted by designation: one light colour per position rank (rows and legend chips). */
+.intl-summary .desig-0 { --desig-bg: #e8f0fe; --desig-bd: #c6d8fb; }
+.intl-summary .desig-1 { --desig-bg: #e6f4ea; --desig-bd: #c3e5cc; }
+.intl-summary .desig-2 { --desig-bg: #fef7e0; --desig-bd: #f8e4a8; }
+.intl-summary .desig-3 { --desig-bg: #fce8ec; --desig-bd: #f5c6d0; }
+.intl-summary .desig-4 { --desig-bg: #f3e8fd; --desig-bd: #dfc6f8; }
+.intl-summary .desig-5 { --desig-bg: #e0f5f3; --desig-bd: #b5e5df; }
+.intl-summary .desig-6 { --desig-bg: #feefe3; --desig-bd: #f9d3b3; }
+.intl-summary .desig-7 { --desig-bg: #eef1f5; --desig-bd: #d3dae4; }
+.intl-summary .desig-8 { --desig-bg: #f1f8e2; --desig-bd: #d6eab0; }
+.intl-summary .desig-9 { --desig-bg: #e3f4fb; --desig-bd: #b8e1f2; }
+/* No zebra stripe on coloured rows, so every row of a designation has exactly the same colour (hover still shows). */
+.intl-summary .table > tbody > tr.desig-row > * { --bs-table-bg: var(--desig-bg); --bs-table-bg-type: transparent; --bs-table-color-type: initial; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.intl-summary .designation-legend { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0 0 .75rem; }
+.intl-summary .designation-chip { padding: .15rem .6rem; border-radius: 999px; border: 1px solid var(--desig-bd); background: var(--desig-bg); font-size: .85rem; color: #1f2937; }

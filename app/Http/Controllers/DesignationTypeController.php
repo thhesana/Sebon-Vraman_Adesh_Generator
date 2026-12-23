@@ -22,9 +22,8 @@ class DesignationTypeController extends Controller
                 ->where('designationType', 'like', '%'.$search.'%')
                 ->orWhere('designationTypeInNepali', 'like', '%'.$search.'%')))
             ->withCount('employees')
-            ->orderBy('designationType')
-            ->paginate(10)
-            ->withQueryString();
+            ->byRank()
+            ->get();
 
         return view('position.index', compact('positions', 'search'));
     }

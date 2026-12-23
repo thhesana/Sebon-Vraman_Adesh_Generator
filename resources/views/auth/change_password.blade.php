@@ -40,6 +40,9 @@
                     </div>
 
                     <button type="submit" class="btn btn-primary w-100">Update Password</button>
+                    @auth
+                        <a href="{{ route('dashboard') }}" class="btn btn-outline-secondary w-100 mt-2">Cancel</a>
+                    @endauth
                 </form>
             </div>
         </div>

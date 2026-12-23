@@ -8,13 +8,13 @@
         <a href="{{ route('old_international.create') }}" class="btn btn-primary">Add Old Record</a>
     </x-page-header>
 
-    <x-search-form :action="route('old_international.index')" :search="$search" placeholder="Search by employee, code, country, city, objective or chalani no..." />
+    <x-search-form :action="route('old_international.index')" :search="$search" placeholder="Search by employee, code, country, city or objective..." />
 
     <x-data-table id="oldIntlTable"
-        :headings="['Chalani / FY', 'Employee', 'Country / City', 'Travel Objective', 'Travel Date (BS)', 'Days', 'Total USD', 'Total NPR', 'Dress Allow.', 'Actions']">
+        :headings="['S.N.', 'Employee', 'Country / City', 'Travel Objective', 'Travel Date (BS)', 'Days', 'Total USD', 'Total NPR', 'Dress Allow.', 'Actions']">
         @forelse ($records as $row)
             <tr>
-                <td class="text-nowrap">{{ $row->order_number }}</td>
+                <td class="text-nowrap">{{ $records->firstItem() + $loop->index }}</td>
                 <td>{{ $row->employee?->EmpName ?? $row->EmpPersonalCode }}<br><small class="text-muted">{{ $row->EmpPersonalCode }}</small></td>
                 <td>{{ $row->country?->Country_name }}@if ($row->city), {{ $row->city->City_name }}@endif</td>
                 <td>{{ $row->travel_objective }}</td>

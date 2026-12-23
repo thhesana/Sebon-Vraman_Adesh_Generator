@@ -60,6 +60,21 @@ $(function () {
         return ok;
     }
 
+    /** "AD: 2026-11-06" line right below a BS date input, kept in step with it. */
+    function adLineFor(input) {
+        const line = document.createElement('div');
+        line.className = 'form-text ad-date mt-1';
+        input.insertAdjacentElement('afterend', line);
+        return function () {
+            const bs = normaliseBs(input.value);
+            let ad = '';
+            if (bs && hasNepali) {
+                try { ad = NepaliFunctions.BS2AD(bs, 'YYYY-MM-DD', 'YYYY-MM-DD') || ''; } catch (e) { ad = ''; }
+            }
+            line.textContent = ad ? 'AD: ' + ad : '';
+        };
+    }
+
     document.querySelectorAll('input.bs-date').forEach(function (input) {
         if (hasNepali && typeof input.NepaliDatePicker === 'function') {
             input.NepaliDatePicker({
@@ -69,7 +84,10 @@ $(function () {
                 onSelect: function () { $(input).trigger('change'); }
             });
         }
-        $(input).on('change blur', function () { validateBsInput(input); });
+        const showAd = adLineFor(input);
+        $(input).on('change blur', function () { validateBsInput(input); showAd(); });
+        $(input).on('input', showAd);
+        showAd();
     });
 
     $('#startDate, #endDate').on('change', function () {
@@ -77,6 +95,7 @@ $(function () {
         if (s && e && e < s) {
             alert('End date cannot be before start date!');
             el('endDate').value = '';
+            $('#endDate').trigger('input'); // clears its AD line
         }
     });
 

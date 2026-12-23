@@ -23,6 +23,7 @@ class DesignationTypeRequest extends FormRequest
                 Rule::unique('DesignationTypeMaster', 'designationType')->ignore($ignoreId, 'id'),
             ],
             'designationTypeInNepali' => ['nullable', 'string', 'max:200'],
+            'position_rank' => ['nullable', 'integer', 'min:1', 'max:999'],
         ];
     }
 
@@ -31,6 +32,7 @@ class DesignationTypeRequest extends FormRequest
         $this->merge([
             'designationType' => trim((string) $this->input('designationType')),
             'designationTypeInNepali' => trim((string) $this->input('designationTypeInNepali')) ?: null,
+            'position_rank' => trim((string) $this->input('position_rank')) ?: null,
         ]);
     }
 
@@ -47,6 +49,7 @@ class DesignationTypeRequest extends FormRequest
         return [
             'designationType' => 'position name (English)',
             'designationTypeInNepali' => 'position name (Nepali)',
+            'position_rank' => 'rank',
         ];
     }
 }

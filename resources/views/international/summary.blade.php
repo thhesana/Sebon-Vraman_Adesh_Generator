@@ -13,12 +13,9 @@
     // $summary: one line per employee (see InternationalTadaReportController::summary()).
     $totalVisits = $summary->sum('visits');
     $totalOld = $summary->sum('oldVisits');
-    $totalDays = $summary->sum('days');
-    // Amounts are rupees received (see InternationalTadaReportController::currentRow / oldRow).
-    $totalNpr = $summary->sum('totalNpr');
+    // Amounts are rupees received (see InternationalTadaReportController::currentRow / oldRow); shown per
+    // employee only, with no page total. $maxNpr scales the per-row amount bars.
     $maxNpr = max((float) $summary->max('totalNpr'), 1);
-    $missingRate = $summary->sum('nprMissing');
-    $rs = fn ($amount) => 'Rs '.\App\Support\NepaliNumber::money($amount, true);
 
     // Header link: a new column starts Low → High; clicking the active column flips the order.
     $sortUrl = fn (string $key) => request()->fullUrlWithQuery([
@@ -26,6 +23,18 @@
         'dir' => $sort === $key ? ($dir === 'asc' ? 'desc' : 'asc') : 'asc',
     ]);
     $arrow = fn (string $key) => $sort === $key ? ($dir === 'asc' ? '▲' : '▼') : '↕';
+
+    // Sorted by designation: rows are grouped by the position's rank (Position Master, 1 = highest) and each
+    // rank gets its own light colour (desig-0 … desig-9 in report.css), in the order the ranks appear, so
+    // neighbouring groups always differ. $rankGroups: rank => [colour, positions in that rank, employees].
+    $rankGroups = $sort === 'designation'
+        ? $summary->groupBy('designationRank')->values()->map(fn ($rows, $i) => (object) [
+            'rank' => $rows->first()->designationRank,
+            'color' => $i % 10,
+            'positions' => $rows->pluck('designation')->unique()->implode(' / '),
+            'count' => $rows->count(),
+        ])->keyBy('rank')
+        : collect();
 @endphp
 <div class="page page-wide intl-report intl-summary">
 
@@ -48,8 +57,6 @@
 <div class="row g-3 mb-3 screen-only">
     <div class="col-6 col-md-4 col-xl"><div class="stat-card"><p class="stat-label">Employees</p><p class="stat-value">{{ $summary->count() }}</p></div></div>
     <div class="col-6 col-md-4 col-xl"><div class="stat-card"><p class="stat-label">Int'l Visits</p><p class="stat-value">{{ $totalVisits }}</p>@if ($totalOld)<p class="cell-sub mb-0">incl. {{ $totalOld }} old</p>@endif</div></div>
-    <div class="col-6 col-md-4 col-xl"><div class="stat-card"><p class="stat-label">Programme Days</p><p class="stat-value"><x-international.amount :value="$totalDays" /></p></div></div>
-    <div class="col-6 col-md-4 col-xl"><div class="stat-card"><p class="stat-label">Amount Received</p><p class="stat-value">{{ $rs($totalNpr) }}</p>@if ($missingRate)<p class="cell-sub mb-0 text-warning-emphasis">excl. {{ $missingRate }} {{ Str::plural('trip', $missingRate) }} without USD rate</p>@endif</div></div>
     <div class="col-6 col-md-4 col-xl"><div class="stat-card"><p class="stat-label">Fiscal Year</p><p class="stat-value">{{ $selectedFYName ?: 'All' }}</p></div></div>
 </div>
 
@@ -74,6 +81,16 @@
     </div>
 </form>
 
+@if ($rankGroups->isNotEmpty())
+<div class="designation-legend screen-only" aria-label="Row colour by position rank (Position Master)">
+    @foreach ($rankGroups as $group)
+        <span class="designation-chip desig-{{ $group->color }}">
+            <span class="nepali" lang="ne">{{ $group->positions }}</span> ({{ $group->count }})
+        </span>
+    @endforeach
+</div>
+@endif
+
 <div class="table-card">
     <div class="table-responsive">
         <table id="reportTable" class="table table-striped table-hover align-middle">
@@ -86,11 +103,12 @@
                     <th scope="col" class="num"><a class="sort-link" href="{{ $sortUrl('days') }}">Programme Days <span>{{ $arrow('days') }}</span></a></th>
                     <th scope="col" class="num col-amount"><a class="sort-link" href="{{ $sortUrl('amount') }}">Amount Received (Rs) <span>{{ $arrow('amount') }}</span></a></th>
                     <th scope="col" class="col-date"><a class="sort-link" href="{{ $sortUrl('last') }}">Last Travel<br><small>BS / AD</small> <span>{{ $arrow('last') }}</span></a></th>
+                    <th scope="col" class="num col-elapsed"><a class="sort-link" href="{{ $sortUrl('elapsed') }}" title="Today's date minus the end date of the last travel">Days Elapsed<br><small>since last travel end</small> <span>{{ $arrow('elapsed') }}</span></a></th>
                 </tr>
             </thead>
             <tbody>
             @forelse ($summary as $row)
-                <tr>
+                <tr @if ($rankGroups->has($row->designationRank)) class="desig-row desig-{{ $rankGroups[$row->designationRank]->color }}" @endif>
                     <td class="text-muted col-sn">{{ $loop->iteration }}</td>
                     <td class="col-emp">
                         <a href="{{ route('international.report', ['filter_applied' => 1, 'emp' => $row->empCode] + request()->except(['sort', 'dir', 'emp', 'filter_applied'])) }}"
@@ -137,9 +155,23 @@
                             {{ $row->lastTravelAD ? str_replace('-', '/', $row->lastTravelAD).' AD' : '-' }}
                         @endif
                     </td>
+                    <td class="num text-nowrap col-elapsed">
+                        @if ($row->daysElapsed === null)
+                            <span class="text-muted">-</span>
+                        @elseif ($row->daysElapsed < 0)
+                            <span class="fw-semibold">ends in {{ $row->elapsedYMD }}</span>
+                            <div class="cell-sub">trip not ended yet</div>
+                        @else
+                            <span class="fw-semibold">{{ $row->elapsedYMD }}</span>
+                            <div class="cell-sub">{{ number_format($row->daysElapsed) }} {{ $row->daysElapsed === 1 ? 'day' : 'days' }}</div>
+                        @endif
+                        @if ($row->lastEndBS)
+                            <div class="cell-sub">ended <span class="nepali" lang="ne">{{ str_replace('-', '/', $row->lastEndBS) }}</span></div>
+                        @endif
+                    </td>
                 </tr>
             @empty
-                <x-empty-row :colspan="7" message="No international travel found for these filters." />
+                <x-empty-row :colspan="8" message="No international travel found for these filters." />
             @endforelse
             </tbody>
             @if ($summary->isNotEmpty())
@@ -151,8 +183,9 @@
                     </td>
                     <td class="num">{{ $totalVisits }}<div class="cell-sub">visits</div></td>
                     <td></td>
-                    <td class="num"><x-international.amount :value="$totalDays" /><div class="cell-sub">days</div></td>
-                    <td class="num text-nowrap total-usd">{{ $rs($totalNpr) }}<div class="cell-sub">NPR{{ $missingRate ? ' · excl. '.$missingRate.' without rate' : '' }}</div></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
                     <td></td>
                 </tr>
             </tfoot>
@@ -173,8 +206,9 @@
 <script>
 window.APP = {{ Js::from([
     'fiscalYear' => $selectedFYName ?: 'All',
-    'grandTotal' => $rs($totalNpr),
-    'grandTotalLabel' => 'Total Received (NPR):',
+    // No summed amount on this page: the export header shows the fiscal year only.
+    'grandTotal' => '',
+    'grandTotalLabel' => '',
     'title' => 'विदेश भ्रमण सारांश (Summarized International Report)',
     'sheetName' => 'Intl Summary',
     'filePrefix' => 'IntlSummary_',

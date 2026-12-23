@@ -142,21 +142,26 @@ class ViewRenderingTest extends TestCase
 
     public function test_position_master_pages_render(): void
     {
-        $position = new \App\Models\DesignationType(['designationType' => 'Director', 'designationTypeInNepali' => 'निर्देशक']);
+        $position = new \App\Models\DesignationType(['designationType' => 'Director', 'designationTypeInNepali' => 'निर्देशक', 'position_rank' => 6]);
         $position->id = 4;
         $position->exists = true;
         $position->employees_count = 3;
 
         $this->assertStringContainsString('href="'.route('positions.index').'"', view('layouts._nav')->render());
 
-        $index = view('position.index', ['positions' => $this->page([$position]), 'search' => ''])->render();
+        $index = view('position.index', ['positions' => collect([$position]), 'search' => ''])->render();
         $this->assertStringContainsString('निर्देशक', $index);
         $this->assertStringContainsString(route('positions.edit', 4), $index);
+        $this->assertStringContainsString('Rank', $index);
+        $this->assertStringContainsString('<td class="num">6</td>', $index);
 
         $this->assertStringContainsString('name="designationTypeInNepali"', view('position.create')->render());
+        $this->assertStringContainsString('name="position_rank"', view('position.create')->render());
 
         $edit = view('position.edit', compact('position'))->render();
         $this->assertStringContainsString('value="Director"', $edit);
+        $this->assertStringContainsString('name="position_rank"', $edit);
+        $this->assertStringContainsString('value="6"', $edit);
         $this->assertStringContainsString(route('positions.update', 4), $edit);
     }
 
@@ -212,7 +217,8 @@ class ViewRenderingTest extends TestCase
         $this->assertMatchesRegularExpression("/USD Rate.*Old Int&#039;l Travel/s", $html);
 
         $index = view('old_international.index', ['records' => $this->page([$record]), 'search' => ''])->render();
-        $this->assertStringContainsString('42/2083/84', $index);
+        $this->assertStringContainsString('S.N.', $index);
+        $this->assertStringNotContainsString('42/2083/84', $index);
         $this->assertStringContainsString('187,444.13', $index);
         $this->assertStringContainsString(route('old_international.print', 5), $index);
 

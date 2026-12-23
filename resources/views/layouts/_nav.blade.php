@@ -24,6 +24,16 @@
             ['Fiscal Year', 'fiscal_years.index', ['fiscal_years.*']],
         ]],
     ];
+    // Super admins (Users.IsSuperadmin = 1) add users; everyone else gets the read-only user list.
+    if (auth()->user()?->can('superadmin')) {
+        $nav[] = ['label' => 'Add User', 'route' => 'users.create', 'active' => ['users.*']];
+    } elseif (auth()->check()) {
+        $nav[] = ['label' => 'User Mgmt', 'route' => 'users.index', 'active' => ['users.*']];
+    }
+    // Every logged-in user.
+    if (auth()->check()) {
+        $nav[] = ['label' => 'Change Password', 'route' => 'password.change', 'active' => ['password.change']];
+    }
 @endphp
 <nav class="mainnav" aria-label="Main navigation">
     <ul class="mainnav-inner nav">

@@ -10,6 +10,8 @@ use App\Models\Employee;
 use App\Models\InternationalTada;
 use App\Models\OldInternationalTada;
 use App\Models\UsdForex;
+use App\Support\ContactDirectory;
+use App\Support\NepaliDate;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Http\Request;
@@ -54,6 +56,7 @@ class InternationalTadaReportController extends Controller
     /** Sortable columns of the summarized report => row property. */
     private const SUMMARY_SORTS = [
         'name' => 'empName', 'visits' => 'visits', 'days' => 'days', 'amount' => 'totalNpr', 'last' => 'lastTravelBS',
+        'designation' => 'designationRank', 'elapsed' => 'daysElapsed',
     ];
 
     /**
@@ -69,15 +72,26 @@ class InternationalTadaReportController extends Controller
         // Default order is Low → High; only an explicit dir=desc reverses it.
         $dir = $request->query('dir') === 'desc' ? 'desc' : 'asc';
 
+        // Days since the last trip ended, counted to today's date in Nepal (the app clock is UTC).
+        $today = now('Asia/Kathmandu')->startOfDay();
+
         $summary = $this->records($queryFilters)
             ->groupBy('empCode')
-            ->map(function (Collection $trips, string $code) {
-                $latest = $trips->sortByDesc(fn (object $r) => $r->startBS ?? $r->startAD ?? '')->first();
+            ->map(function (Collection $trips, string $code) use ($today) {
+                // Old records carry only BS dates and current ones both: compare everything in AD.
+                $startAD = fn (object $r) => $r->startAD ?: (NepaliDate::bsToAd($r->startBS) ?? '');
+                $endAD = fn (object $r) => $r->endAD ?: (NepaliDate::bsToAd($r->endBS) ?? '');
+                // Latest trip (name, position, last travel) = latest start; "last travel end" = the
+                // latest END over all trips, since a short trip can start and end inside a longer one.
+                $latest = $trips->sortByDesc($startAD)->first();
+                $lastEnded = $trips->sortByDesc($endAD)->first();
+                $lastEndAD = $endAD($lastEnded) ?: null;
 
                 return (object) [
                     'empCode' => $code,
                     'empName' => $latest->empName,
                     'designation' => $latest->designation,
+                    'designationRank' => $latest->designationRank,
                     'visits' => $trips->count(),
                     'oldVisits' => $trips->where('isOld', true)->count(),
                     'countries' => $trips->pluck('country')->filter()->countBy()->sortDesc(),
@@ -88,15 +102,37 @@ class InternationalTadaReportController extends Controller
                     'nprMissing' => $trips->whereNull('totalNpr')->count(),
                     'lastTravelBS' => $latest->startBS ?? '',
                     'lastTravelAD' => $latest->startAD,
+                    'lastEndBS' => $lastEnded->endBS ?: NepaliDate::adToBs($lastEndAD),
+                    'lastEndAD' => $lastEndAD,
+                    // Today - last travel end date; negative while that trip has not ended yet.
+                    'daysElapsed' => $lastEndAD ? (int) Carbon::parse($lastEndAD, 'Asia/Kathmandu')->startOfDay()->diffInDays($today, false) : null,
+                    'elapsedYMD' => $lastEndAD ? $this->yearsMonthsDays(Carbon::parse($lastEndAD, 'Asia/Kathmandu')->startOfDay(), $today) : null,
                 ];
             })
             ->values();
 
         // Ties (e.g. many employees with 1 visit) are broken by amount received, then days.
         $key = self::SUMMARY_SORTS[$sort];
-        $summary = ($dir === 'asc'
-            ? $summary->sortBy(fn (object $r) => [$r->{$key}, $r->totalNpr, $r->days])
-            : $summary->sortByDesc(fn (object $r) => [$r->{$key}, $r->totalNpr, $r->days]))->values();
+        if ($sort === 'designation') {
+            // Highest position first (asc) or lowest first (desc): only the rank flips. Positions without a
+            // rank stay last, and within a rank it is always office seniority, then name A–Z.
+            $seniority = ContactDirectory::seniority();
+            $summary = $summary->sortBy(fn (object $r) => [
+                $r->designationRank === DesignationType::UNRANKED ? 1 : 0,
+                $dir === 'desc' ? -$r->designationRank : $r->designationRank,
+                $seniority[$r->empCode] ?? PHP_INT_MAX,
+                $r->empName,
+            ])->values();
+        } else {
+            $tieBreak = fn (object $r) => [$r->{$key}, $r->totalNpr, $r->days];
+            $summary = ($dir === 'asc' ? $summary->sortBy($tieBreak) : $summary->sortByDesc($tieBreak))->values();
+        }
+
+        // Employees without a known end date have no elapsed days: last in either direction.
+        if ($sort === 'elapsed') {
+            [$unknown, $known] = $summary->partition(fn (object $r) => $r->daysElapsed === null);
+            $summary = $known->concat($unknown)->values();
+        }
 
         // Sorting by amount: employees whose every trip lacks a USD rate have no known amount,
         // so they go last in either direction instead of looking like "Rs 0".
@@ -111,7 +147,7 @@ class InternationalTadaReportController extends Controller
             'summary' => $summary,
             'sort' => $sort,
             'dir' => $dir,
-            'sortOptions' => ['visits' => 'Visit count', 'days' => 'Total program days', 'amount' => 'Total amount', 'name' => 'Employee name', 'last' => 'Last travel'],
+            'sortOptions' => ['visits' => 'Visit count', 'days' => 'Total program days', 'amount' => 'Total amount', 'name' => 'Employee name', 'designation' => 'Designation', 'last' => 'Last travel', 'elapsed' => 'Days elapsed'],
             'selectedFYName' => $this->fiscalYearName($lists, $filters),
         ]);
     }
@@ -193,7 +229,8 @@ class InternationalTadaReportController extends Controller
             'chalani' => ($row->fiscalYear?->fy ?? '').'-'.($row->Chalani_id ?? ''),
             'empCode' => $row->EmpPersonalCode,
             'empName' => $row->employee?->EmpNameInNepali ?? $row->employee?->EmpName ?? $row->EmpPersonalCode,
-            'designation' => $row->employee?->designationByName?->designationTypeInNepali ?? '-',
+            'designation' => trim($row->employee?->designationByName?->designationTypeInNepali ?? '') ?: '-',
+            'designationRank' => DesignationType::rankOf($row->employee?->designationByName),
             'country' => $row->country?->Country_name,
             'city' => $row->city?->City_name,
             'objective' => $row->travel_objective,
@@ -209,6 +246,19 @@ class InternationalTadaReportController extends Controller
         ];
     }
 
+    /** "9 years 3 months 16 days" between two dates (order does not matter); zero parts are left out. */
+    private function yearsMonthsDays(Carbon $from, Carbon $to): string
+    {
+        $diff = $from->diff($to);
+        $parts = array_filter([
+            $diff->y ? $diff->y.' '.($diff->y === 1 ? 'year' : 'years') : null,
+            $diff->m ? $diff->m.' '.($diff->m === 1 ? 'month' : 'months') : null,
+            $diff->d ? $diff->d.' '.($diff->d === 1 ? 'day' : 'days') : null,
+        ]);
+
+        return $parts ? implode(' ', $parts) : '0 days';
+    }
+
     /** One report line from a manually entered old record (figures exactly as typed). */
     private function oldRow(OldInternationalTada $row): object
     {
@@ -222,7 +272,8 @@ class InternationalTadaReportController extends Controller
             'chalani' => ($row->fiscalYear?->fy ?? '').'-'.($row->Chalani_id ?? ''),
             'empCode' => $row->EmpPersonalCode,
             'empName' => $row->employee?->EmpNameInNepali ?? $row->employee?->EmpName ?? $row->EmpPersonalCode,
-            'designation' => $row->designation?->designationTypeInNepali ?: ($row->designation?->designationType ?? '-'),
+            'designation' => trim($row->designation?->designationTypeInNepali ?? '') ?: (trim($row->designation?->designationType ?? '') ?: '-'),
+            'designationRank' => DesignationType::rankOf($row->designation),
             'country' => $row->country?->Country_name,
             'city' => $row->city?->City_name,
             'objective' => $row->travel_objective,
