@@ -27,8 +27,23 @@
     $empNameNepali = $employee->employee?->EmpNameInNepali ?? $employee->employee?->EmpName ?? '-';
     $dailyRate = $employee->daily_rate;
     $days = $employee->days;
-    $totalDailyUSD = (float) $dailyRate * (float) $days;
+    // Type c prints 3 rows: daily allowance for the normal days, the host / sponsor covered days
+    // (USD 25 per day), then dress allowance. Type a / b print 2 rows as before.
+    $isSponsored = (int) $employee->allowance_type === \App\Models\InternationalTada::TYPE_SPONSORED;
+    $lines = collect($employee->allowanceLines());
+    $normalLine = $lines->firstWhere('sponsored', false) ?? ['rate' => (float) $dailyRate, 'days' => 0.0, 'usd' => 0.0];
+    $sponsoredLine = $lines->firstWhere('sponsored', true) ?? ['rate' => \App\Models\InternationalTada::SPONSORED_USD_PER_DAY, 'days' => 0.0, 'usd' => 0.0];
+    if ($isSponsored) {
+        $normalUSD = $normalLine['usd'];
+        $sponsoredUSD = $sponsoredLine['usd'];
+        $totalDailyUSD = $normalUSD + $sponsoredUSD;
+    } else {
+        $normalUSD = $totalDailyUSD = $lines->isNotEmpty() ? $lines->sum('usd') : (float) $dailyRate * (float) $days;
+    }
+    $normalNPR = $normalUSD * (float) $usdRate;
+    $sponsoredNPR = $isSponsored ? $sponsoredUSD * (float) $usdRate : 0;
     $totalDailyNPR = $totalDailyUSD * (float) $usdRate;
+    $dressNo = $isSponsored ? '३' : '२';
     $dressAllowance = $employee->dress_amount;
     $grandTotalNPR = $totalDailyNPR + $dressAllowance;
 @endphp
@@ -69,22 +84,39 @@
                 <th class="col-rate">दर <br>(यु.एस.डि.)</th>
                 <th class="col-days">दिन</th>
                 <th class="col-usd">जम्मा भत्ता<br>(यु.एस.डि.)</th>
-                <th class="col-fx">विनिमय दर<br>(मिति <x-international.bs-date :date="$employee->form_date" />)</th>
+                <th class="col-fx">विनिमय दर<br>(मिति <x-international.bs-date :date="$employee->rate_date" />)</th>
                 <th class="col-npr">जम्मा रकम रु.</th>
             </tr>
         </thead>
         <tbody>
             <tr>
                 <td class="text-center">१</td>
-                <td>दैनिक भत्ता<br/><small>(नेपाल धितोपत्र बोर्ड आर्थिक प्रशासन सम्बन्धी नियमावली २०६६ को नियम ४७ को व्यवस्था बमोजिम। )</small></td>
+                <td>दैनिक भत्ता<br/><small>(नेपाल धितोपत्र बोर्ड आर्थिक प्रशासन सम्बन्धी नियमावली २०६६ को नियम ४७ (४) को व्यवस्था बमोजिम। )</small></td>
+                @if ($isSponsored)
+                <td class="text-right"><x-international.amount :value="$normalLine['rate']" blank="N/A" /></td>
+                <td class="text-center"><x-international.amount :value="$normalLine['days']" /></td>
+                <td class="text-right"><x-international.amount :value="$normalUSD" /></td>
+                @else
                 <td class="text-right"><x-international.amount :value="$dailyRate" blank="N/A" /></td>
                 <td class="text-center"><x-international.amount :value="$days" blank="N/A" /></td>
                 <td class="text-right"><x-international.amount :value="$totalDailyUSD" blank="N/A" /></td>
+                @endif
                 <td class="text-right"><x-international.amount :value="$usdRate" blank="N/A" /></td>
-                <td class="text-right"><x-international.amount :value="$totalDailyNPR" blank="N/A" /></td>
+                <td class="text-right"><x-international.amount :value="$normalNPR" blank="N/A" /></td>
             </tr>
-            <tr class="row-tall">
+            @if ($isSponsored)
+            <tr class="row-sponsored">
                 <td class="text-center">२</td>
+                <td>दैनिक भत्ता<br/><small>(नेपाल धितोपत्र बोर्ड आर्थिक प्रशासन सम्बन्धी नियमावली २०६६ को नियम ४७ (६) को व्यवस्था बमोजिम। )</small></td>
+                <td class="text-right"><x-international.amount :value="$sponsoredLine['rate']" /></td>
+                <td class="text-center"><x-international.amount :value="$sponsoredLine['days']" /></td>
+                <td class="text-right"><x-international.amount :value="$sponsoredUSD" /></td>
+                <td class="text-right"><x-international.amount :value="$usdRate" blank="N/A" /></td>
+                <td class="text-right"><x-international.amount :value="$sponsoredNPR" blank="N/A" /></td>
+            </tr>
+            @endif
+            <tr class="row-tall">
+                <td class="text-center">{{ $dressNo }}</td>
                 <td>लुगा भत्ता<br/><small>(नेपाल धितोपत्र बोर्ड आर्थिक प्रशासन सम्बन्धी नियमावली २०६६ को नियम ४८ को व्यवस्था बमोजिम। )</small></td>
                 @if ($dressAllowance > 0)
                 <td colspan="4"></td>
@@ -136,6 +168,6 @@
 @endforeach
 
 <script src="https://nepalidatepicker.sajanmaharjan.com.np/v5/nepali.datepicker/js/nepali.datepicker.v5.0.6.min.js"></script>
-<script src="{{ asset('js/international/print.js') }}"></script>
+<script src="{{ \App\Support\Asset::v('js/international/print.js') }}"></script>
 </body>
 </html>

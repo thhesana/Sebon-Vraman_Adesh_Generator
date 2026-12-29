@@ -1,1 +1,2 @@
-@props(['date'])<span class="nepali-date nepali" lang="ne" data-ad-date="{{ $date?->format('Y-m-d') }}">{{ $date?->format('Y-m-d') ?? '-' }}</span>
+{{-- BS date in Nepali digits (e.g. २०८३/०९/१३), converted on the server; print.js only fills dates the server could not convert. --}}
+@props(['date'])@php($ad = $date?->format('Y-m-d'))@php($bs = $ad ? \App\Support\NepaliDate::adToBs($ad) : null)<span class="nepali-date nepali" lang="ne" data-ad-date="{{ $ad }}" @if ($bs) data-bs-ready @endif>{{ $bs ? \App\Support\NepaliNumber::digits(str_replace('-', '/', $bs)) : ($ad ?? '-') }}</span>

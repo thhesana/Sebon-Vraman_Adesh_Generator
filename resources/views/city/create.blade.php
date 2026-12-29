@@ -25,6 +25,9 @@
                     <label for="city_name" class="form-label">City Name</label>
                     <input type="text" name="city_name" id="city_name" class="form-control" value="{{ old('city_name') }}" @disabled(! old('country_id')) required>
                 </div>
+
+                <x-select-field name="receiving50percent_city" label="50% Receiving City?"
+                                :options="[1 => 'Yes', 0 => 'No']" selected="0" />
             </div>
 
             <div class="card-footer d-flex justify-content-end gap-2">

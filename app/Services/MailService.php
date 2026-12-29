@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\BatchMailQueue;
 use App\Models\DomesticTada;
 use App\Models\InternationalTada;
+use App\Models\MailConfiguration;
 use Exception;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -74,7 +75,9 @@ class MailService
     /** @return array<int,object> */
     private function internationalRows(string $batchId): array
     {
-        // Travel days count both end days, minus half a day; countries flagged extra33percent get +33%.
+        // Travel days count both end days, minus half a day; countries flagged extra33percent get +33%;
+        // a 50% Receiving Country batch (allowance_type 2) gets half the level rate and no 33%;
+        // a Host / Sponsored batch (allowance_type 3) is paid per date, so its stored amount is used.
         $days = '(DATEDIFF(DAY, i.travelDateStart, i.travelDateEnd) + 1 - 0.5)';
 
         return InternationalTada::query()
@@ -90,7 +93,7 @@ class MailService
                 'i.travelDateStart', 'i.travelDateEnd', 'i.travelDateStartBS', 'i.travelDateEndBS',
             ])
             ->selectRaw("CAST({$days} AS DECIMAL(5,2)) AS totalday")
-            ->selectRaw("CASE WHEN c.extra33percent_country = 1 THEN (t.tadaInUSD * 1.33) * {$days} ELSE t.tadaInUSD * {$days} END AS tadaInUSD_Final")
+            ->selectRaw("CASE WHEN i.allowance_type = 3 THEN i.totalUSdrecevid WHEN i.allowance_type = 2 THEN (t.tadaInUSD * 0.5) * {$days} WHEN c.extra33percent_country = 1 THEN (t.tadaInUSD * 1.33) * {$days} ELSE t.tadaInUSD * {$days} END AS tadaInUSD_Final")
             ->selectRaw("CASE WHEN i.DressAllowance = 1 THEN 'Yes' ELSE 'No' END AS DressAllowance")
             ->toBase()
             ->get()
@@ -103,6 +106,14 @@ class MailService
     private function sendBatch(string $batchId, string $source, array $rows, callable $subject, callable $body, callable $displayName): bool
     {
         set_time_limit(0);
+
+        // Configuration page switch: when off, send nothing and leave the batch queued (mailSentFlag 0).
+        $settings = MailConfiguration::current();
+        if (! $settings->SendMail) {
+            $this->log("Batch {$batchId}: not sent, mail sending is switched off on the Configuration page");
+
+            return false;
+        }
 
         $config = $this->oauthConfig();
         if (! $config) {
@@ -121,7 +132,8 @@ class MailService
             return false;
         }
 
-        $senderEmail = config('mail.sender_email');
+        $senderEmail = $settings->SenderEmail ?: config('mail.sender_email');
+        $senderName = $settings->SenderName ?: config('mail.sender_name');
 
         try {
             $token = $this->graphToken($config);
@@ -148,7 +160,7 @@ class MailService
                         'message' => [
                             'subject'      => $subject($emp),
                             'body'         => ['contentType' => 'HTML', 'content' => $body($emp)],
-                            'from'         => ['emailAddress' => ['address' => $senderEmail, 'name' => config('mail.sender_name')]],
+                            'from'         => ['emailAddress' => ['address' => $senderEmail, 'name' => $senderName]],
                             'toRecipients' => [['emailAddress' => ['address' => $emp->Email, 'name' => (string) $displayName($emp)]]],
                         ],
                         'saveToSentItems' => true,

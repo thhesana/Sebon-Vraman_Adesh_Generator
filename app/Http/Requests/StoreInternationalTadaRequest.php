@@ -2,19 +2,29 @@
 
 namespace App\Http\Requests;
 
+use App\Http\Requests\Concerns\ChecksAllowanceCountry;
+use App\Models\InternationalTada;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StoreInternationalTadaRequest extends FormRequest
 {
+    use ChecksAllowanceCountry;
+
     public function authorize(): bool
     {
         return true;
     }
 
-    /** @return array<string, array<int, string>> */
+    /** @return array<string, array<int, mixed>> */
     public function rules(): array
     {
         return [
+            'allowance_type' => ['required', 'integer', Rule::in(InternationalTada::SAVABLE_TYPES)],
+            // Type c only: host is a 50% receiving country, and the dates covered by the host / sponsor.
+            'host_receiving50' => ['nullable', 'boolean'],
+            'sponsored_dates' => ['nullable', 'array', 'max:400'],
+            'sponsored_dates.*' => ['date_format:Y-m-d'],
             'form_date' => ['required', 'date'],
             'country_id' => ['required', 'integer'],
             'city_id' => ['required', 'integer'],
@@ -38,6 +48,18 @@ class StoreInternationalTadaRequest extends FormRequest
             'tadaverifier_id.min' => 'Please select a TADA Verifier!',
             'tadaverifier_id.integer' => 'Please select a TADA Verifier!',
             'travelDateEnd.after_or_equal' => 'End date cannot be before start date!',
+            'allowance_type.required' => 'Please select the allowance type!',
+            'allowance_type.in' => 'This allowance type is not available yet.',
         ];
+    }
+
+    protected function allowanceType(): int
+    {
+        return (int) $this->input('allowance_type');
+    }
+
+    protected function hostReceiving50(): bool
+    {
+        return $this->boolean('host_receiving50');
     }
 }

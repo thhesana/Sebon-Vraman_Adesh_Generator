@@ -4,6 +4,7 @@
 
 @push('styles')
 <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
+<link href="{{ asset('calender/nepali.datepicker.v5.0.6.min.css') }}" rel="stylesheet">
 <link href="{{ \App\Support\Asset::v('css/international/form.css') }}" rel="stylesheet">
 @endpush
 
@@ -23,8 +24,34 @@
                 <div class="row g-3">
                     <div class="col-md-6">
                         <label class="form-label" for="formDate">Form Date <span class="text-danger" aria-hidden="true">*</span></label>
-                        <input type="date" class="form-control" name="form_date" id="formDate" required
+                        <input type="date" class="form-control" name="form_date" id="formDate" required data-bs-pair="#formDateBs"
                                value="{{ old('form_date', $batchData->form_date?->format('Y-m-d')) }}">
+                        <div class="input-group input-group-sm mt-1">
+                            <span class="input-group-text">BS</span>
+                            <input type="text" class="form-control bs-date-picker" id="formDateBs" value=""
+                                   placeholder="YYYY-MM-DD" autocomplete="off" inputmode="numeric" aria-label="Form Date (BS)">
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label" for="allowanceTypeView">Allowance Type</label>
+                        <input type="text" class="form-control" id="allowanceTypeView" readonly
+                               value="Type {{ \App\Models\InternationalTada::allowanceTypeLetter((int) ($batchData->allowance_type ?? 1)) }}: {{ $batchData->allowance_type_label }}">
+                        <div class="form-text">Set when the batch was created; it cannot be changed.
+                            @if ((int) $batchData->allowance_type === \App\Models\InternationalTada::TYPE_SPONSORED)
+                                <br>Hosted by a 50% receiving country: <strong>{{ $batchData->host_receiving50 ? 'Yes' : 'No' }}</strong>
+                            @endif
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label" for="exchangeRateDate">Exchange Rate Date <span class="text-muted fw-normal">(optional)</span></label>
+                        <input type="date" class="form-control" name="exchange_rate_date" id="exchangeRateDate" data-bs-pair="#exchangeRateDateBs"
+                               value="{{ old('exchange_rate_date', $batchData->exchange_rate_date?->format('Y-m-d')) }}">
+                        <div class="input-group input-group-sm mt-1">
+                            <span class="input-group-text">BS</span>
+                            <input type="text" class="form-control bs-date-picker" id="exchangeRateDateBs" value=""
+                                   placeholder="YYYY-MM-DD" autocomplete="off" inputmode="numeric" aria-label="Exchange Rate Date (BS)">
+                        </div>
+                        <div class="form-text">USD rate of this date is used on the print form. Empty = the form date's rate.</div>
                     </div>
                     <div class="col-md-6 d-none d-md-block"><!-- alignment spacer --></div>
                     <div class="col-md-6">
@@ -63,19 +90,27 @@
                         <label class="form-label" for="startDate">Travel Start Date <span class="text-danger" aria-hidden="true">*</span></label>
                         <input type="date" class="form-control" name="travelDateStart" id="startDate" required
                                value="{{ old('travelDateStart', $batchData->travelDateStart?->format('Y-m-d')) }}" data-bs-pair="#startDateBs">
-                        <input type="hidden" name="travelDateStartBS" id="startDateBs" value="{{ old('travelDateStartBS', $batchData->travelDateStartBS) }}">
-                        <div class="form-text">BS: <span data-bs-text="#startDateBs">-</span></div>
+                        <div class="input-group input-group-sm mt-1">
+                            <span class="input-group-text">BS</span>
+                            <input type="text" class="form-control bs-date-picker" id="startDateBs" name="travelDateStartBS" value="{{ old('travelDateStartBS', $batchData->travelDateStartBS) }}"
+                                   placeholder="YYYY-MM-DD" autocomplete="off" inputmode="numeric" aria-label="Travel Start Date (BS)">
+                        </div>
                     </div>
                     <div class="col-md-6">
                         <label class="form-label" for="endDate">Travel End Date <span class="text-danger" aria-hidden="true">*</span></label>
                         <input type="date" class="form-control" name="travelDateEnd" id="endDate" required
                                value="{{ old('travelDateEnd', $batchData->travelDateEnd?->format('Y-m-d')) }}" data-bs-pair="#endDateBs">
-                        <input type="hidden" name="travelDateEndBS" id="endDateBs" value="{{ old('travelDateEndBS', $batchData->travelDateEndBS) }}">
-                        <div class="form-text">BS: <span data-bs-text="#endDateBs">-</span></div>
+                        <div class="input-group input-group-sm mt-1">
+                            <span class="input-group-text">BS</span>
+                            <input type="text" class="form-control bs-date-picker" id="endDateBs" name="travelDateEndBS" value="{{ old('travelDateEndBS', $batchData->travelDateEndBS) }}"
+                                   placeholder="YYYY-MM-DD" autocomplete="off" inputmode="numeric" aria-label="Travel End Date (BS)">
+                        </div>
                     </div>
                 </div>
             </div>
         </div>
+
+        @include('international._sponsored_days', ['visible' => (int) $batchData->allowance_type === \App\Models\InternationalTada::TYPE_SPONSORED])
 
         <x-international.employee-picker :employees="$allEmployees" label="Employees" />
 
@@ -96,6 +131,9 @@
 <script>
 window.APP = {{ Js::from([
     'citiesUrl' => route('countries.cities', ['country' => '__ID__']),
+    'allowanceType' => (string) (int) ($batchData->allowance_type ?? 1),
+    'host50' => (bool) $batchData->host_receiving50,
+    'sponsoredDates' => array_values((array) old('sponsored_dates', $batchData->sponsored_date_list)),
     'oldCityId' => '',
     'oldEmployeeData' => '',
     'initialEmployees' => $batchEmployees,

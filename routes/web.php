@@ -15,6 +15,7 @@ use App\Http\Controllers\InternationalTadaController;
 use App\Http\Controllers\InternationalTadaReportController;
 use App\Http\Controllers\LevelMasterController;
 use App\Http\Controllers\OldInternationalTadaController;
+use App\Http\Controllers\MailConfigurationController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\UsdRateController;
 use Illuminate\Support\Facades\Route;
@@ -51,6 +52,9 @@ Route::middleware('auth')->group(function () {
     Route::middleware('can:superadmin')->group(function () {
         Route::get('/users/create', [UserController::class, 'create'])->name('users.create');
         Route::post('/users', [UserController::class, 'store'])->name('users.store');
+        // Mail sending configuration (dbo.MailConfiguration)
+        Route::get('/configuration', [MailConfigurationController::class, 'edit'])->name('configuration.edit');
+        Route::put('/configuration', [MailConfigurationController::class, 'update'])->name('configuration.update');
     });
 
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
@@ -64,6 +68,7 @@ Route::middleware('auth')->group(function () {
 
     Route::resource('countries', CountryController::class)->only(['index', 'edit', 'update']);
     Route::get('/countries/{country}/cities', [CityController::class, 'byCountry'])->name('countries.cities');
+    Route::post('/countries/{country}/cities', [CityController::class, 'storeForCountry'])->name('countries.cities.store');
 
     Route::resource('cities', CityController::class)->except(['show', 'destroy']);
     Route::resource('districts', DistrictController::class)->only(['index', 'create', 'store']);
@@ -88,6 +93,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/international-tada/report', [InternationalTadaReportController::class, 'report'])->name('international.report');
     Route::get('/international-tada/summary', [InternationalTadaReportController::class, 'summary'])->name('international.summary');
     Route::get('/international-tada/{batch}/print', [InternationalTadaController::class, 'print'])->name('international.print');
+    Route::get('/international-tada/countries', [InternationalTadaController::class, 'countries'])->name('international.countries');
     Route::post('/international-tada/bs-dates', [InternationalTadaController::class, 'syncBsDates'])->name('international.bs_dates');
     Route::resource('international-tada', InternationalTadaController::class)
         ->except(['show', 'destroy'])

@@ -18,6 +18,9 @@
                 <x-select-field name="country_id" label="Country"
                                 :options="$countries->pluck('Country_name', 'Country_id')->all()"
                                 :selected="$city->Country_id" />
+
+                <x-select-field name="receiving50percent_city" label="50% Receiving City?"
+                                :options="[1 => 'Yes', 0 => 'No']" :selected="$city->receiving50percent_city ?? 0" />
             </div>
 
             <div class="card-footer d-flex justify-content-end gap-2">

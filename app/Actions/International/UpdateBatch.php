@@ -28,10 +28,17 @@ class UpdateBatch
         $formDate = Carbon::parse($data['form_date'])->toDateString();
         $start = Carbon::parse($data['travelDateStart'])->toDateString();
         $end = Carbon::parse($data['travelDateEnd'])->toDateString();
-        $days = InternationalTada::daysBetween($start, $end);
 
         // Fiscal year scopes the chalani numbers; fall back to the batch's stored one.
         $fiscalYearId = FiscalYear::current()?->getKey() ?? $batchHeader->fiscal_year_master_id;
+
+        // The batch keeps its allowance type and host flag; Type c sponsored dates come from the form.
+        $allowance = InternationalTada::allowanceSetup(
+            (int) ($batchHeader->allowance_type ?? InternationalTada::TYPE_GENERAL),
+            (bool) $batchHeader->host_receiving50,
+            (array) ($data['sponsored_dates'] ?? []),
+            $start, $end, (int) $data['country_id'],
+        );
 
         // Step 1 - pre-validate every entry before touching existing rows.
         $parsed = ($this->parse)($data['employee_data'], 'Invalid format: ');
@@ -51,11 +58,11 @@ class UpdateBatch
 
                 continue;
             }
-            $payloads[] = [
+            $payloads[] = $allowance['fields'] + [
                 'EmpPersonalCode' => $empCode,
                 'DressAllowance' => $entry['dress'],
                 'TadaDefinerMasterBylevel_id' => (int) $level->TadaDefinerMasterBylevel_id,
-                'totalUSdrecevid' => InternationalTada::storedUsd($days, $level->tadaInUSD),
+                'totalUSdrecevid' => ($allowance['usd'])($level->tadaInUSD),
             ];
         }
 
@@ -97,6 +104,7 @@ class UpdateBatch
                             'travelDateEndBS' => $data['travelDateEndBS'] ?? null,
                             'createdBy' => $userId,
                             'tadaverifier_id' => $batchHeader->tadaverifier_id,
+                            'exchange_rate_date' => ! empty($data['exchange_rate_date']) ? Carbon::parse($data['exchange_rate_date'])->toDateString() : null,
                         ]);
                     } catch (\Throwable $e) {
                         $insertErrors[] = "Employee {$payload['EmpPersonalCode']}: insert failed - ".$e->getMessage();

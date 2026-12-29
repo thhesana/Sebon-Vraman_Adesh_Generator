@@ -18,6 +18,23 @@ class NepaliNumber
     }
 
     /**
+     * Every digit in the visible text of an HTML page -> Nepali digits. Tags (and so attributes),
+     * comments, <script> and <style> are left untouched, so links, data-* values and code still work.
+     */
+    public static function digitsInHtml(string $html): string
+    {
+        $parts = preg_split('/(<script\b.*?<\/script>|<style\b.*?<\/style>|<!--.*?-->|<[^>]*>)/is', $html, -1, PREG_SPLIT_DELIM_CAPTURE);
+
+        foreach ($parts as $i => $part) {
+            if ($i % 2 === 0) {
+                $parts[$i] = strtr($part, self::MAP);
+            }
+        }
+
+        return implode('', $parts);
+    }
+
+    /**
      * Rupee amount with Nepali / Indian digit grouping: 12345678.5 -> "1,23,45,678.50".
      * Whole amounts get no decimals unless $alwaysDecimals is true.
      */

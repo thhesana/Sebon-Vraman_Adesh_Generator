@@ -84,13 +84,21 @@ class ViewRenderingTest extends TestCase
 
     public function test_country_edit_selects_the_stored_value(): void
     {
-        $country = new Country(['Country_name' => 'Japan', 'extra33percent_country' => 0]);
+        $country = new Country(['Country_name' => 'Japan', 'extra33percent_country' => 0, 'receiving50percent_country' => 1]);
         $country->Country_id = 7;
 
         $html = view('country.edit', ['country' => $country])->render();
+        // Each <select> on its own: Extra 33% is "No", 50% receiving is "Yes".
+        $select = function (string $name) use ($html): string {
+            preg_match('/<select name="'.$name.'".*?<\/select>/s', $html, $m);
 
-        $this->assertMatchesRegularExpression('/<option value="0"\s+selected>No<\/option>/', $html);
-        $this->assertDoesNotMatchRegularExpression('/<option value="1"\s+selected>/', $html);
+            return $m[0] ?? '';
+        };
+
+        $this->assertMatchesRegularExpression('/<option value="0"\s+selected>No<\/option>/', $select('extra33percent_country'));
+        $this->assertDoesNotMatchRegularExpression('/<option value="1"\s+selected>/', $select('extra33percent_country'));
+        $this->assertMatchesRegularExpression('/<option value="1"\s+selected>Yes<\/option>/', $select('receiving50percent_country'));
+        $this->assertDoesNotMatchRegularExpression('/<option value="0"\s+selected>/', $select('receiving50percent_country'));
     }
 
     public function test_employee_forms_render_create_and_edit(): void
@@ -119,10 +127,13 @@ class ViewRenderingTest extends TestCase
         $create = view('city.create', compact('countries'))->render();
         $this->assertStringContainsString('js/city/create.js', $create);
         $this->assertMatchesRegularExpression('/<input type="text" name="city_name"[^>]*disabled/', $create);
+        $this->assertMatchesRegularExpression('/name="receiving50percent_city".*?<option value="0"\s+selected>No/s', $create);
 
-        $city = new City(['City_name' => 'Tokyo', 'Country_id' => 7]);
+        $city = new City(['City_name' => 'Tokyo', 'Country_id' => 7, 'receiving50percent_city' => 1]);
         $city->City_id = 1;
-        $this->assertMatchesRegularExpression('/<option value="7"\s+selected>Japan<\/option>/', view('city.edit', compact('city', 'countries'))->render());
+        $cityEdit = view('city.edit', compact('city', 'countries'))->render();
+        $this->assertMatchesRegularExpression('/<option value="7"\s+selected>Japan<\/option>/', $cityEdit);
+        $this->assertMatchesRegularExpression('/name="receiving50percent_city".*?<option value="1"\s+selected>Yes/s', $cityEdit);
 
         $this->assertStringContainsString('lang="ne"', view('district.create')->render());
         $districts = $this->page([new District(['District_name' => 'Kathmandu', 'District_name_nepali' => 'x'])]);
@@ -246,6 +257,43 @@ class ViewRenderingTest extends TestCase
             '(मिति 2083/07/20)', '2083/07/24 देखि', 'data-bs="2083-07-29"', '२. पद: निर्देशक'] as $text) {
             $this->assertStringContainsString($text, $print);
         }
+    }
+
+    public function test_international_add_starts_with_the_allowance_type_dropdown(): void
+    {
+        $html = view('international.add', [
+            'nextBatch' => 'B-1', 'nextChalani' => 3,
+            'allowanceTypes' => \App\Models\InternationalTada::TYPE_LABELS,
+            'verifiers' => collect([
+                new \App\Models\TadaVerifier(['tadaverifier_id' => 2, 'tadaverifierPost' => 'कार्यकारी निर्देशक']),
+                new \App\Models\TadaVerifier(['tadaverifier_id' => 1, 'tadaverifierPost' => 'अध्यक्ष']),
+            ]),
+            'defaultVerifierId' => 1, 'employees' => collect(),
+        ])->render();
+
+        // Chairman is pre-selected as TADA Verifier.
+        $this->assertMatchesRegularExpression('/<option value="1"\s+selected>\s*अध्यक्ष/u', $html);
+        $this->assertDoesNotMatchRegularExpression('/<option value="2"\s+selected>/', $html);
+
+        $this->assertLessThan(strpos($html, 'id="countrySelect"'), strpos($html, 'id="allowanceType"'));
+        foreach (['Type a: General &amp; 33%', 'Type b: 50% Receiving Country', 'Type c: Host / Sponsored Country',
+            'id="hostReceiving50"', 'name="host_receiving50"', 'id="sponsoredBox"', 'id="sponsoredDays"'] as $text) {
+            $this->assertStringContainsString($text, $html);
+        }
+        // The rest of the form waits for a type; countries come by AJAX.
+        $this->assertMatchesRegularExpression('/id="allowanceSection" class="d-none"/', $html);
+        $this->assertMatchesRegularExpression('/<select name="country_id" id="countrySelect"[^>]*disabled>/', $html);
+        $this->assertStringContainsString('countriesUrl', $html);
+        // Add City appears once Type a or b is chosen, so it starts hidden.
+        $this->assertMatchesRegularExpression('/id="addCityBox" class="d-none/', $html);
+        $this->assertStringContainsString('cityStoreUrl', $html);
+        // BS date picker (Nepali date picker) right below every AD date.
+        $this->assertStringContainsString('calender/nepali.datepicker.v5.0.6.min.css', $html);
+        foreach (['formDate' => '', 'startDate' => 'travelDateStartBS', 'endDate' => 'travelDateEndBS'] as $ad => $bsName) {
+            $this->assertMatchesRegularExpression('/id="'.$ad.'"[^>]*data-bs-pair="#'.$ad.'Bs"/', $html);
+            $this->assertMatchesRegularExpression('/class="form-control bs-date-picker" id="'.$ad.'Bs"'.($bsName ? ' name="'.$bsName.'"' : '').'/', $html);
+        }
+        $this->assertStringNotContainsString('type="hidden" name="travelDateStartBS"', $html);
     }
 
     public function test_standalone_pages_link_their_own_stylesheets(): void

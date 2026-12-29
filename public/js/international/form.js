@@ -19,6 +19,102 @@ $(document).ready(function () {
         return $('<div>').text(v === undefined || v === null ? '' : v).html();
     }
 
+    // Allowance type: chosen on the add page (#allowanceType), fixed per batch on the edit page (cfg.allowanceType).
+    // 1 = Type a General & 33%, 2 = Type b 50% Receiving Country (half the level rate),
+    // 3 = Type c Host / Sponsored (per date: ticked dates USD 25, others as Type a / b).
+    function allowanceType() {
+        const sel = $('#allowanceType');
+        return String(sel.length ? (sel.val() || '') : (cfg.allowanceType || '1'));
+    }
+
+    // Type c: hosted by a 50% receiving country (checkbox on the add page, fixed on the edit page).
+    function hostHalf() {
+        const box = $('#hostReceiving50');
+        return box.length ? box.is(':checked') : !!cfg.host50;
+    }
+
+    // Country / city list in use: Type c follows Type b when hosted by a 50% receiving country, else Type a.
+    function listType() {
+        const type = allowanceType();
+        return type === '3' ? (hostHalf() ? '2' : '1') : type;
+    }
+
+    // Per-day USD of the days that are not sponsored.
+    function usdFor(emp) {
+        const usd = parseFloat(emp.usd) || 0;
+        return listType() === '2' ? usd * 0.5 : usd;
+    }
+
+    // ── Type c: one checkbox per travel date ──────────────────────────────────
+    const ticked = new Set((cfg.sponsoredDates || []).map(String));
+
+    function isoDate(d) { return d.toISOString().slice(0, 10); }
+
+    // Every date weighs 1 day, the last date 0.5 (same total as the travel days).
+    function dayWeights(start, end) {
+        const out = [];
+        if (!start || !end) { return out; }
+        const from = new Date(start + 'T00:00:00Z'), to = new Date(end + 'T00:00:00Z');
+        if (isNaN(from) || isNaN(to) || to < from) { return out; }
+        for (let d = new Date(from); d <= to; d.setUTCDate(d.getUTCDate() + 1)) {
+            out.push({ date: isoDate(d), weight: 1 });
+            if (out.length > 400) { break; }
+        }
+        out[out.length - 1].weight = 0.5;
+        return out;
+    }
+
+    function bsOf(ad) {
+        if (typeof window.NepaliFunctions === 'undefined') { return ''; }
+        try { return NepaliFunctions.AD2BS(ad, 'YYYY-MM-DD', 'YYYY-MM-DD') || ''; } catch (e) { return ''; }
+    }
+
+    function renderSponsoredDays() {
+        const box = $('#sponsoredDays');
+        if (!box.length) { return; }
+        const days = dayWeights($('#startDate').val(), $('#endDate').val());
+        box.empty();
+        if (!days.length) {
+            box.append('<span class="text-muted">Select the travel dates first.</span>');
+            $('#sponsoredSummary').text('');
+            return;
+        }
+        const weekday = { weekday: 'short', timeZone: 'UTC' };
+        days.forEach(function (day) {
+            const id = 'sponsored-' + day.date;
+            const on = ticked.has(day.date);
+            const bs = bsOf(day.date);
+            const label = $('<label class="sponsored-day"></label>').attr('for', id).toggleClass('is-ticked', on);
+            label.append($('<input type="checkbox" class="form-check-input sponsored-check" name="sponsored_dates[]">')
+                .attr('id', id).val(day.date).prop('checked', on).data('weight', day.weight));
+            const text = $('<span></span>');
+            text.append($('<strong></strong>').text(day.date + ' (' + new Date(day.date + 'T00:00:00Z').toLocaleDateString('en-US', weekday) + ')'));
+            text.append($('<small></small>').text((bs ? 'BS ' + bs + ' · ' : '') + (day.weight === 1 ? '1 day' : '½ day')));
+            label.append(text);
+            box.append(label);
+        });
+        updateSponsoredSummary();
+    }
+
+    function updateSponsoredSummary() {
+        let normal = 0, sponsored = 0;
+        $('.sponsored-check').each(function () {
+            const w = parseFloat($(this).data('weight')) || 0;
+            if (this.checked) { sponsored += w; } else { normal += w; }
+        });
+        $('#sponsoredSummary').text('Normal: ' + normal + ' day(s) · Sponsored (USD 25/day): ' + sponsored + ' day(s)');
+    }
+
+    $(document).on('change', '.sponsored-check', function () {
+        if (this.checked) { ticked.add(this.value); } else { ticked.delete(this.value); }
+        $(this).closest('.sponsored-day').toggleClass('is-ticked', this.checked);
+        updateSponsoredSummary();
+    });
+
+    $('#startDate, #endDate').on('change', function () {
+        if (allowanceType() === '3') { renderSponsoredDays(); }
+    });
+
     // ── Select2 init ──────────────────────────────────────────────────────────
     $('#countrySelect').select2({ placeholder: 'Select a country', allowClear: true, width: '100%' });
     $('#citySelect').select2({ placeholder: cfg.cityPlaceholder, allowClear: true, width: '100%' });
@@ -45,14 +141,21 @@ $(document).ready(function () {
                     citySelect.empty();
                     citySelect.append('<option value="">-- Select City --</option>');
 
-                    if (response.success && response.data && response.data.length > 0) {
-                        $.each(response.data, function (index, city) {
+                    // Type b list: only cities flagged 50% receiving; Type a list: only cities NOT flagged.
+                    const half = listType() === '2';
+                    const general = listType() === '1';
+                    const cities = (response.success && response.data ? response.data : [])
+                        .filter(function (city) { return half ? city.receiving50 : (general ? !city.receiving50 : true); })
+                        .sort(function (a, b) { return String(a.City_name).localeCompare(String(b.City_name)); });
+
+                    if (cities.length > 0) {
+                        $.each(cities, function (index, city) {
                             citySelect.append($('<option></option>').val(city.City_id).text(city.City_name));
                         });
                         citySelect.prop('disabled', false);
                         if (cfg.oldCityId) { citySelect.val(cfg.oldCityId); }
                     } else {
-                        citySelect.append('<option value="">No cities available</option>');
+                        citySelect.append($('<option value=""></option>').text(half ? 'No 50% receiving cities in this country' : 'No cities available'));
                     }
 
                     citySelect.select2('destroy').select2({ placeholder: 'Select a city', allowClear: true, width: '100%' });
@@ -90,7 +193,7 @@ $(document).ready(function () {
                         <td>${esc(emp.name)}</td>
                         <td>${esc(emp.code)}</td>
                         <td>${esc(emp.level)}</td>
-                        <td class="num">${parseFloat(emp.usd).toFixed(2)}</td>
+                        <td class="num">${usdFor(emp).toFixed(2)}</td>
                         <td class="text-center">
                             <input type="checkbox" class="form-check-input dress-allowance-check"
                                    id="dress-${index}" data-index="${index}"
@@ -188,8 +291,144 @@ $(document).ready(function () {
         });
     }
 
+    // ── Allowance type → Country AJAX (add page) ──────────────────────────────
+    function resetCity(text) {
+        $('#citySelect').empty().append($('<option value=""></option>').text(text)).prop('disabled', true)
+            .select2('destroy').select2({ placeholder: cfg.cityPlaceholder, allowClear: true, width: '100%' });
+    }
+
+    function loadCountries(type, selectedId) {
+        const countrySelect = $('#countrySelect');
+        const loading = $('#countryLoading');
+        countrySelect.prop('disabled', true).empty().append('<option value="">Loading countries...</option>');
+        resetCity('-- Select Country First --');
+        loading.show();
+
+        $.ajax({
+            url: cfg.countriesUrl,
+            type: 'GET',
+            data: { type: type },
+            dataType: 'json',
+            cache: false,
+            success: function (response) {
+                if (listType() !== type) { return; } // a newer choice is loading
+                countrySelect.empty().append('<option value="">-- Select Country --</option>');
+                if (response.success && response.data && response.data.length > 0) {
+                    $.each(response.data, function (index, country) {
+                        countrySelect.append($('<option></option>').val(country.Country_id).text(country.Country_name));
+                    });
+                    countrySelect.prop('disabled', false);
+                } else {
+                    countrySelect.empty().append('<option value="">No countries for this allowance type</option>');
+                }
+                countrySelect.select2('destroy').select2({ placeholder: 'Select a country', allowClear: true, width: '100%' });
+                if (selectedId && countrySelect.find('option').filter(function () { return this.value === selectedId; }).length) {
+                    countrySelect.val(selectedId).trigger('change'); // loads the cities, keeps cfg.oldCityId
+                }
+                loading.hide();
+            },
+            error: function (xhr, status, error) {
+                console.error('AJAX Error:', error);
+                alert('Error loading countries. Please try again.');
+                countrySelect.empty().append('<option value="">-- Error Loading Countries --</option>');
+                loading.hide();
+            }
+        });
+    }
+
+    // ── Add City (Type a and Type b) ──────────────────────────────────────────
+    function resetAddCity() {
+        $('#addCityForm').addClass('d-none');
+        $('#newCityName').val('');
+        $('#addCityMsg').text('').removeClass('text-danger text-success');
+        $('#btnShowAddCity').prop('disabled', !$('#countrySelect').val());
+    }
+
+    $('#countrySelect').on('change', resetAddCity);
+
+    $('#btnShowAddCity').on('click', function () {
+        $('#addCityForm').removeClass('d-none');
+        $('#newCityName').trigger('focus');
+    });
+
+    $('#btnCancelCity').on('click', resetAddCity);
+
+    $('#newCityName').on('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); $('#btnSaveCity').trigger('click'); }
+    });
+
+    $('#btnSaveCity').on('click', function () {
+        const countryId = $('#countrySelect').val();
+        const name = $.trim($('#newCityName').val());
+        const msg = $('#addCityMsg');
+        if (!countryId) { msg.text('Select a country first.').addClass('text-danger'); return; }
+        if (!name) { msg.text('Please enter the city name.').addClass('text-danger'); return; }
+
+        const btn = $(this).prop('disabled', true);
+        $.ajax({
+            url: cfg.cityStoreUrl.replace('__ID__', countryId),
+            type: 'POST',
+            data: { city_name: name, allowance_type: listType() },
+            headers: { 'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content') },
+            dataType: 'json',
+            success: function (response) {
+                const city = response.data;
+                const citySelect = $('#citySelect');
+                // Drop "No 50% receiving cities..." style placeholders, keep one "-- Select City --".
+                citySelect.find('option[value=""]').remove();
+                citySelect.prepend('<option value="">-- Select City --</option>');
+                if (!citySelect.find('option').filter(function () { return this.value === String(city.City_id); }).length) {
+                    citySelect.append($('<option></option>').val(city.City_id).text(city.City_name));
+                }
+                citySelect.prop('disabled', false).val(String(city.City_id)).trigger('change');
+                $('#addCityForm').addClass('d-none');
+                $('#newCityName').val('');
+                msg.text(response.message).removeClass('text-danger').addClass('text-success');
+            },
+            error: function (xhr) {
+                const r = xhr.responseJSON || {};
+                const text = (r.errors && r.errors.city_name && r.errors.city_name[0]) || r.message || 'Could not add the city.';
+                msg.text(text).removeClass('text-success').addClass('text-danger');
+            },
+            complete: function () { btn.prop('disabled', false); }
+        });
+    });
+
+    function applyAllowanceType(selectedCountryId) {
+        const type = allowanceType();
+        const usable = type === '1' || type === '2' || type === '3';
+        $('#addCityBox').toggleClass('d-none', !usable); // new city flag: 0 on the Type a list, 1 on the Type b list
+        resetAddCity();
+        $('#allowanceSection').toggleClass('d-none', !usable);
+        $('#hostBox').toggleClass('d-none', type !== '3');
+        $('#sponsoredBox').toggleClass('d-none', type !== '3');
+        $('#allowanceTypeHelp').text((cfg.allowanceHelp || {})[type] || '');
+        renderEmployeeTable();
+        if (type === '3') { renderSponsoredDays(); }
+        if (usable) { loadCountries(listType(), selectedCountryId || ''); }
+    }
+
+    // Type c host checkbox: switches the country / city list (and the rate of the days not sponsored).
+    $('#hostReceiving50').on('change', function () {
+        cfg.oldCityId = '';
+        renderEmployeeTable();
+        loadCountries(listType(), '');
+    });
+
     renderEmployeeTable();
     updateSubmitButton();
 
+    if ($('#allowanceType').length) {
+        $('#allowanceType').on('change', function () {
+            cfg.oldCityId = '';
+            applyAllowanceType('');
+        });
+        // Restore after a failed submit: same type, country and city.
+        if (allowanceType()) { applyAllowanceType(cfg.oldCountryId); }
+    }
+
     if (cfg.loadCitiesOnInit && $('#countrySelect').val()) { $('#countrySelect').trigger('change'); }
+
+    // Edit page of a Type c batch: show its dates with the saved ticks.
+    if (!$('#allowanceType').length && allowanceType() === '3') { renderSponsoredDays(); }
 });

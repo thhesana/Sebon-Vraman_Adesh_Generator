@@ -17,6 +17,9 @@
 
                 <x-select-field name="extra33percent_country" label="Extra 33%?"
                                 :options="[1 => 'Yes', 0 => 'No']" :selected="$country->extra33percent_country" />
+
+                <x-select-field name="receiving50percent_country" label="50% Receiving Country?"
+                                :options="[1 => 'Yes', 0 => 'No']" :selected="$country->receiving50percent_country ?? 0" />
             </div>
 
             <div class="card-footer d-flex justify-content-end gap-2">

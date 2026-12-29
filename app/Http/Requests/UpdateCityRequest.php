@@ -16,6 +16,7 @@ class UpdateCityRequest extends FormRequest
         return [
             'city_name' => ['required', 'string', 'max:255'],
             'country_id' => ['required', 'integer', 'exists:CountryMaster,Country_id'],
+            'receiving50percent_city' => ['required', 'in:0,1'],
         ];
     }
 

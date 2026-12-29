@@ -25,7 +25,13 @@ class CreateBatch
         $formDate = Carbon::parse($data['form_date'])->toDateString();
         $start = Carbon::parse($data['travelDateStart'])->toDateString();
         $end = Carbon::parse($data['travelDateEnd'])->toDateString();
-        $days = InternationalTada::daysBetween($start, $end);
+
+        $allowance = InternationalTada::allowanceSetup(
+            (int) $data['allowance_type'],
+            ! empty($data['host_receiving50']),
+            (array) ($data['sponsored_dates'] ?? []),
+            $start, $end, (int) $data['country_id'],
+        );
 
         $batchId = InternationalTada::nextBatchId();
         $parsed = ($this->parse)($data['employee_data']);
@@ -55,7 +61,7 @@ class CreateBatch
             }
 
             try {
-                InternationalTada::create([
+                InternationalTada::create($allowance['fields'] + [
                     'Batch_id' => $batchId,
                     'fiscal_year_master_id' => $fiscalYearId,
                     'Chalani_id' => $chalaniId,
@@ -69,7 +75,7 @@ class CreateBatch
                     'travelDateStartBS' => $data['travelDateStartBS'] ?? null,
                     'travelDateEndBS' => $data['travelDateEndBS'] ?? null,
                     'TadaDefinerMasterBylevel_id' => (int) $level->TadaDefinerMasterBylevel_id,
-                    'totalUSdrecevid' => InternationalTada::storedUsd($days, $level->tadaInUSD),
+                    'totalUSdrecevid' => ($allowance['usd'])($level->tadaInUSD),
                     'DressAllowance' => $entry['dress'],
                     'createdBy' => $userId,
                     'tadaverifier_id' => (int) $data['tadaverifier_id'],

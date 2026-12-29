@@ -28,8 +28,46 @@ class InternationalTada extends Model
         'Batch_id', 'fiscal_year_master_id', 'Chalani_id', 'form_date', 'EmpPersonalCode',
         'Country_id', 'City_id', 'travel_objective', 'travelDateStart', 'travelDateEnd', 'travelDateStartBS', 'travelDateEndBS',
         'TadaDefinerMasterBylevel_id', 'totalUSdrecevid', 'DressAllowance', 'createdBy',
-        'createddate', 'tadaverifier_id',
+        'createddate', 'tadaverifier_id', 'allowance_type', 'host_receiving50', 'sponsored_dates',
+        'exchange_rate_date',
     ];
+
+    // allowance_type (database/sql/international_allowance_type.sql), chosen first on the add page.
+    public const TYPE_GENERAL = 1;    // General & 33%: level rate, +33% in an extra33percent_country
+    public const TYPE_HALF = 2;       // 50% Receiving Country: 50% of the level rate, no 33% extra
+    public const TYPE_SPONSORED = 3;  // Host / Sponsored Country: per date, sponsored dates pay a flat USD 25
+                                      // (database/sql/international_sponsored.sql)
+
+    /** USD paid per (whole) day covered by the host / sponsor (Type c), whatever the level; a half day pays half. */
+    public const SPONSORED_USD_PER_DAY = 25.0;
+
+    public const TYPE_LABELS = [
+        self::TYPE_GENERAL => 'General & 33%',
+        self::TYPE_HALF => '50% Receiving Country',
+        self::TYPE_SPONSORED => 'Host / Sponsored Country',
+    ];
+
+    /** Letter shown before a type's label on screen (1 → a, 2 → b, 3 → c); the stored value stays numeric. */
+    public static function allowanceTypeLetter(int $type): string
+    {
+        return chr(ord('a') + max($type, 1) - 1);
+    }
+
+    /** Types that can be saved today. */
+    public const SAVABLE_TYPES = [self::TYPE_GENERAL, self::TYPE_HALF, self::TYPE_SPONSORED];
+
+    /**
+     * Which country / city list a type uses: Type c follows Type b when the host is a 50% receiving
+     * country, otherwise Type a.
+     */
+    public static function listTypeFor(int $type, bool $host50): int
+    {
+        if ($type === self::TYPE_SPONSORED) {
+            return $host50 ? self::TYPE_HALF : self::TYPE_GENERAL;
+        }
+
+        return $type;
+    }
 
     protected $casts = [
         'fiscal_year_master_id' => 'integer',
@@ -43,6 +81,10 @@ class InternationalTada extends Model
         'travelDateEnd' => 'date:Y-m-d',
         'totalUSdrecevid' => 'float',
         'DressAllowance' => 'boolean',
+        'allowance_type' => 'integer',
+        'host_receiving50' => 'boolean',
+        // Optional (database/sql/international_exchange_rate_date.sql): USD rate date for the print form.
+        'exchange_rate_date' => 'date:Y-m-d',
     ];
 
     protected static function booted(): void
@@ -107,7 +149,10 @@ class InternationalTada extends Model
             : null);
     }
 
-    /** Daily USD rate of the employee's level incl. the 33% extra-country rule; null without a level. */
+    /**
+     * Daily USD rate of the employee's level for this row's allowance type (33% extra / 50%); for
+     * Type c the rate of the days NOT sponsored. Null without a level.
+     */
     protected function dailyRate(): Attribute
     {
         return Attribute::get(function () {
@@ -116,16 +161,68 @@ class InternationalTada extends Model
                 return null;
             }
 
-            return static::dailyRateFor((float) $rate, (int) $this->country?->extra33percent_country === 1);
+            $type = static::listTypeFor((int) ($this->allowance_type ?? self::TYPE_GENERAL), (bool) $this->host_receiving50);
+
+            return static::dailyRateFor((float) $rate, (int) $this->country?->extra33percent_country === 1, $type);
         });
     }
 
-    /** Days x daily rate (incl. the 33% extra); null when either is unknown. */
+    /** Type c: the ticked (host / sponsor covered) AD dates, sorted. */
+    protected function sponsoredDateList(): Attribute
+    {
+        return Attribute::get(fn () => static::parseSponsoredDates($this->sponsored_dates));
+    }
+
+    /**
+     * Daily-allowance lines for the print form: one line (rate x days) for Type a / b; for Type c a
+     * line for the normal days and one for the sponsored days at USD 25 per day. Empty
+     * without a level or dates.
+     *
+     * @return array<int, array{rate: float, days: float, usd: float, sponsored: bool}>
+     */
+    public function allowanceLines(): array
+    {
+        $level = $this->tadaLevel?->tadaInUSD;
+        if ($level === null || ! $this->travelDateStart || ! $this->travelDateEnd) {
+            return [];
+        }
+
+        $rate = (float) $this->daily_rate;
+        if ((int) $this->allowance_type !== self::TYPE_SPONSORED) {
+            return [['rate' => $rate, 'days' => (float) $this->days, 'usd' => round($rate * $this->days, 6), 'sponsored' => false]];
+        }
+
+        [$normal, $sponsored] = static::sponsoredSplit($this->travelDateStart, $this->travelDateEnd, $this->sponsored_date_list);
+        $lines = [];
+        if ($normal > 0) {
+            $lines[] = ['rate' => $rate, 'days' => $normal, 'usd' => round($rate * $normal, 6), 'sponsored' => false];
+        }
+        if ($sponsored > 0) {
+            $lines[] = ['rate' => self::SPONSORED_USD_PER_DAY, 'days' => $sponsored, 'usd' => round(self::SPONSORED_USD_PER_DAY * $sponsored, 6), 'sponsored' => true];
+        }
+
+        return $lines;
+    }
+
+    /** Label of the allowance type ("General & 33%", "50% Receiving Country", ...). */
+    protected function allowanceTypeLabel(): Attribute
+    {
+        return Attribute::get(fn () => self::TYPE_LABELS[(int) ($this->allowance_type ?? self::TYPE_GENERAL)] ?? self::TYPE_LABELS[self::TYPE_GENERAL]);
+    }
+
+    /** Days x daily rate (incl. the 33% extra); Type c adds up its normal and sponsored days. Null when unknown. */
     protected function usdAmount(): Attribute
     {
-        return Attribute::get(fn () => $this->days !== null && $this->daily_rate !== null
-            ? round($this->days * $this->daily_rate, 6)
-            : null);
+        return Attribute::get(function () {
+            if ($this->days === null || $this->daily_rate === null) {
+                return null;
+            }
+            if ((int) $this->allowance_type === self::TYPE_SPONSORED) {
+                return round(array_sum(array_column($this->allowanceLines(), 'usd')), 6);
+            }
+
+            return round($this->days * $this->daily_rate, 6);
+        });
     }
 
     /** Amount shown on reports: the stored figure, else the computed one, else 0. */
@@ -177,16 +274,118 @@ class InternationalTada extends Model
         return $days + 1 - 0.5;
     }
 
-    /** Daily rate incl. the 33% extra-country rule (rounded to hide float noise). */
-    public static function dailyRateFor(float $usdPerDay, bool $extra33): float
+    /**
+     * Daily rate for an allowance type (rounded to hide float noise): 50% Receiving Country = half the
+     * level rate with no 33% extra; otherwise the level rate, +33% in an extra-33% country.
+     */
+    public static function dailyRateFor(float $usdPerDay, bool $extra33, int $type = self::TYPE_GENERAL): float
     {
+        if ($type === self::TYPE_HALF) {
+            return round($usdPerDay * 0.5, 6);
+        }
+
         return $extra33 ? round($usdPerDay + ($usdPerDay * 0.33), 6) : $usdPerDay;
     }
 
-    /** Value stored in totalUSdrecevid: days x level rate, WITHOUT the 33% extra (legacy behaviour). */
-    public static function storedUsd(float $days, $usdPerDay): float
+    /**
+     * Value stored in totalUSdrecevid: days x level rate, WITHOUT the 33% extra (legacy behaviour);
+     * for a 50% Receiving Country, days x half the level rate.
+     */
+    public static function storedUsd(float $days, $usdPerDay, int $type = self::TYPE_GENERAL): float
     {
-        return $days * (float) $usdPerDay;
+        return $days * (float) $usdPerDay * ($type === self::TYPE_HALF ? 0.5 : 1);
+    }
+
+    /**
+     * Day weights of a trip: every date counts 1, the last date 0.5 (a one-date trip is 0.5), so the
+     * weights add up to daysBetween().
+     *
+     * @return array<string, float>  AD date (Y-m-d) => weight
+     */
+    public static function dayWeights($start, $end): array
+    {
+        $from = Carbon::parse($start)->startOfDay();
+        $to = Carbon::parse($end)->startOfDay();
+        if ($to->lt($from)) {
+            [$from, $to] = [$to, $from];
+        }
+
+        $weights = [];
+        for ($d = $from->copy(); $d->lte($to); $d->addDay()) {
+            $weights[$d->toDateString()] = 1.0;
+        }
+        $weights[$to->toDateString()] = 0.5;
+
+        return $weights;
+    }
+
+    /** "2026-12-01,2026-12-02" (or an array) -> sorted unique list of valid Y-m-d dates. */
+    public static function parseSponsoredDates($value): array
+    {
+        $items = is_array($value) ? $value : explode(',', (string) $value);
+        $dates = array_values(array_unique(array_filter(array_map('trim', $items), fn ($d) => (bool) preg_match('/^\d{4}-\d{2}-\d{2}$/', $d))));
+        sort($dates);
+
+        return $dates;
+    }
+
+    /**
+     * Type c: [normal days, sponsored days] with the day weights; sponsored dates outside the trip are ignored.
+     *
+     * @return array{0: float, 1: float}
+     */
+    public static function sponsoredSplit($start, $end, array $sponsoredDates): array
+    {
+        $ticked = array_flip(static::parseSponsoredDates($sponsoredDates));
+        $normal = 0.0;
+        $sponsored = 0.0;
+        foreach (static::dayWeights($start, $end) as $date => $weight) {
+            isset($ticked[$date]) ? $sponsored += $weight : $normal += $weight;
+        }
+
+        return [$normal, $sponsored];
+    }
+
+    /**
+     * Type c amount stored in totalUSdrecevid: normal days at the normal rate (level rate, +33% in an
+     * extra-33% country; 50% of the level rate when the host is a 50% receiving country) plus
+     * sponsored days at a flat USD 25 per day (12.50 for the half last date).
+     */
+    public static function sponsoredUsd($usdPerDay, $start, $end, array $sponsoredDates, bool $host50, bool $extra33): float
+    {
+        [$normal, $sponsored] = static::sponsoredSplit($start, $end, $sponsoredDates);
+        $normalRate = static::dailyRateFor((float) $usdPerDay, $extra33, $host50 ? self::TYPE_HALF : self::TYPE_GENERAL);
+
+        return round($normal * $normalRate + $sponsored * self::SPONSORED_USD_PER_DAY, 6);
+    }
+
+    /**
+     * Allowance columns of a batch row and the amount rule for its employees (create / update):
+     * ['fields' => allowance_type / host_receiving50 / sponsored_dates, 'usd' => fn(level USD per day)].
+     *
+     * @return array{fields: array<string, mixed>, usd: \Closure(mixed): float}
+     */
+    public static function allowanceSetup(int $type, bool $host50, array $sponsoredDates, $start, $end, int $countryId): array
+    {
+        $isSponsored = $type === self::TYPE_SPONSORED;
+        $host50 = $isSponsored && $host50;
+        // Only dates inside the trip are kept.
+        $sponsored = $isSponsored
+            ? array_values(array_intersect(static::parseSponsoredDates($sponsoredDates), array_keys(static::dayWeights($start, $end))))
+            : [];
+        $days = static::daysBetween($start, $end);
+        $extra33 = $isSponsored && (int) Country::query()->whereKey($countryId)->value('extra33percent_country') === 1;
+
+        return [
+            'fields' => [
+                'allowance_type' => $type,
+                'host_receiving50' => $host50,
+                'sponsored_dates' => $sponsored ? implode(',', $sponsored) : null,
+            ],
+            'usd' => fn ($usdPerDay): float => $isSponsored
+                ? static::sponsoredUsd($usdPerDay, $start, $end, $sponsored, $host50, $extra33)
+                : static::storedUsd($days, $usdPerDay, $type),
+        ];
     }
 
     /** Next batch id from dbo.fn_GenerateBatchId(), falling back to MAX(Batch_id) + 1. */
@@ -230,9 +429,15 @@ class InternationalTada extends Model
     }
 
     /** USD -> NPR rate whose conversion date equals this row's form date. */
+    /** Date of the USD rate used: the exchange-rate date when set, else the form date. */
+    protected function rateDate(): Attribute
+    {
+        return Attribute::get(fn () => $this->exchange_rate_date ?? $this->form_date);
+    }
+
     public function usdRate(): ?UsdForex
     {
-        return $this->form_date ? UsdForex::query()->whereDate('conversion_date', $this->form_date)->first() : null;
+        return $this->rate_date ? UsdForex::query()->whereDate('conversion_date', $this->rate_date)->first() : null;
     }
 
     // ── Scopes ──────────────────────────────────────────────────────────────

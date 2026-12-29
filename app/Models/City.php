@@ -16,6 +16,9 @@ class City extends Model
 
     protected $guarded = [];
 
+    // 50% receiving city (database/sql/city_receiving50percent.sql), 0 by default.
+    protected $casts = ['receiving50percent_city' => 'integer'];
+
     public function country(): BelongsTo
     {
         return $this->belongsTo(Country::class, 'Country_id', 'Country_id');

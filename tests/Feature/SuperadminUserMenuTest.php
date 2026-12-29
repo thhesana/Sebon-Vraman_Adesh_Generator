@@ -55,6 +55,23 @@ class SuperadminUserMenuTest extends TestCase
         $this->get(route('password.change'))->assertOk()->assertSee('Cancel');
     }
 
+    public function test_configuration_is_superadmin_only(): void
+    {
+        $this->actingAs(new User(['username' => 'normal', 'IsSuperadmin' => 0]));
+        $this->assertStringNotContainsString(route('configuration.edit'), view('layouts._nav')->render());
+        $this->get(route('configuration.edit'))->assertForbidden();
+        $this->put(route('configuration.update'), ['SendMail' => '0'])->assertForbidden();
+
+        $this->actingAs(new User(['username' => 'boss', 'IsSuperadmin' => 1]));
+        $this->assertStringContainsString(route('configuration.edit'), view('layouts._nav')->render());
+
+        $config = new \App\Models\MailConfiguration(['SendMail' => false, 'SenderEmail' => 'hr@example.org', 'SenderName' => 'HR']);
+        $html = view('configuration.edit', compact('config'))->render();
+        $this->assertMatchesRegularExpression('/id="sendMailNo" value="0"\s+checked/', $html);
+        $this->assertStringContainsString('value="hr@example.org"', $html);
+        $this->assertStringContainsString(route('configuration.update'), $html);
+    }
+
     public function test_non_superadmin_is_refused(): void
     {
         $this->actingAs(new User(['username' => 'normal', 'IsSuperadmin' => 0]));
