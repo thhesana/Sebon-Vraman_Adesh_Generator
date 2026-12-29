@@ -6,8 +6,10 @@
 .intl-employees .dress-allowance-check { width: 1.15rem; height: 1.15rem; cursor: pointer; }
 
 /* Type c: one checkbox per travel date. */
-.intl-form .sponsored-days { display: grid; grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr)); gap: .5rem; }
+.intl-form .sponsored-days { display: flex; flex-direction: column; gap: .4rem; max-width: 44rem; }
 .intl-form .sponsored-day { display: flex; gap: .5rem; align-items: flex-start; padding: .45rem .6rem; border: 1px solid var(--bs-border-color); border-radius: .5rem; cursor: pointer; }
 .intl-form .sponsored-day .form-check-input { margin-top: .2rem; flex-shrink: 0; }
 .intl-form .sponsored-day.is-ticked { background: #fef3c7; border-color: #f59e0b; }
+.intl-form .sponsored-day .sponsored-rule { margin-left: auto; text-align: right; font-size: .875rem; color: var(--bs-secondary-color); align-self: center; }
+.intl-form .sponsored-day.is-ticked .sponsored-rule { color: #92400e; font-weight: 600; }
 .intl-form .sponsored-day small { display: block; color: var(--bs-secondary-color); }

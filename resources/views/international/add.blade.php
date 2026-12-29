@@ -35,10 +35,16 @@
                         <div class="form-text" id="allowanceTypeHelp" aria-live="polite"></div>
                     </div>
                 </div>
-                <div class="form-check mt-3 {{ $oldType === '3' ? '' : 'd-none' }}" id="hostBox">
+            </div>
+        </div>
+
+        {{-- Type c only: host is a 50% receiving country (shown / hidden by js/international/form.js). --}}
+        <div class="card mb-3 {{ $oldType === '3' ? '' : 'd-none' }}" id="hostBox">
+            <div class="card-body">
+                <div class="form-check mb-0">
                     <input class="form-check-input" type="checkbox" name="host_receiving50" value="1" id="hostReceiving50" @checked(old('host_receiving50'))>
                     <label class="form-check-label" for="hostReceiving50">
-                        Hosted by a 50% receiving country (Type b)
+                        अनुसूची ८ (नियम ४७ बमोजिमको दैनिक भत्ता) द्रष्टव्य २
                     </label>
                     <div class="form-text">Ticked: only 50% receiving countries / cities, and the days not sponsored pay 50% of the level rate.</div>
                 </div>
@@ -152,7 +158,7 @@ window.APP = {{ Js::from([
     'allowanceHelp' => [
         '1' => 'Level rate per day; +33% in countries marked "Extra 33%". All countries are listed; only cities not marked 50% receiving.',
         '2' => '50% of the level rate per day, no 33% extra. Only countries and cities marked 50% receiving are listed.',
-        '3' => 'Tick the dates covered by the host / sponsor below: those dates pay USD 25 per day. The other dates follow Type a, or Type b when hosted by a 50% receiving country.',
+        '3' => '',
     ],
     'oldCityId' => (string) old('city_id', ''),
     'oldEmployeeData' => (string) old('employee_data', ''),

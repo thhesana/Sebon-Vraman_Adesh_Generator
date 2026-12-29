@@ -38,7 +38,7 @@
                                value="Type {{ \App\Models\InternationalTada::allowanceTypeLetter((int) ($batchData->allowance_type ?? 1)) }}: {{ $batchData->allowance_type_label }}">
                         <div class="form-text">Set when the batch was created; it cannot be changed.
                             @if ((int) $batchData->allowance_type === \App\Models\InternationalTada::TYPE_SPONSORED)
-                                <br>Hosted by a 50% receiving country: <strong>{{ $batchData->host_receiving50 ? 'Yes' : 'No' }}</strong>
+                                <br>अनुसूची ८ (नियम ४७ बमोजिमको दैनिक भत्ता) द्रष्टव्य २: <strong>{{ $batchData->host_receiving50 ? 'Yes' : 'No' }}</strong>
                             @endif
                         </div>
                     </div>

@@ -41,7 +41,9 @@ $simple = [
 
 foreach ($simple as $file => $name) {
     Route::get($file, fn () => redirect()->route($name, [], 301));
-    Route::get(strtolower($file), fn () => redirect()->route($name, [], 301));
+    if (strtolower($file) !== $file) { // a name already in lower case would be registered twice
+        Route::get(strtolower($file), fn () => redirect()->route($name, [], 301));
+    }
 }
 
 // Legacy pages that took the record in the query string.

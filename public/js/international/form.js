@@ -91,9 +91,16 @@ $(document).ready(function () {
             text.append($('<strong></strong>').text(day.date + ' (' + new Date(day.date + 'T00:00:00Z').toLocaleDateString('en-US', weekday) + ')'));
             text.append($('<small></small>').text((bs ? 'BS ' + bs + ' · ' : '') + (day.weight === 1 ? '1 day' : '½ day')));
             label.append(text);
+            label.append($('<span class="sponsored-rule"></span>'));
             box.append(label);
         });
         updateSponsoredSummary();
+    }
+
+    // Info column of a date: ticked = flat USD 25 (12.50 for the half last date), else the अनुसूची ८ / नियम ४७ daily allowance.
+    function sponsoredRuleText(checked, weight) {
+        if (checked) { return 'USD ' + (25 * weight).toFixed(2).replace(/\.00$/, ''); }
+        return 'अनुसूची ८ (नियम ४७ बमोजिमको दैनिक भत्ता)' + (hostHalf() ? ' – ५०%' : '');
     }
 
     function updateSponsoredSummary() {
@@ -101,6 +108,7 @@ $(document).ready(function () {
         $('.sponsored-check').each(function () {
             const w = parseFloat($(this).data('weight')) || 0;
             if (this.checked) { sponsored += w; } else { normal += w; }
+            $(this).closest('.sponsored-day').find('.sponsored-rule').text(sponsoredRuleText(this.checked, w));
         });
         $('#sponsoredSummary').text('Normal: ' + normal + ' day(s) · Sponsored (USD 25/day): ' + sponsored + ' day(s)');
     }
@@ -412,6 +420,7 @@ $(document).ready(function () {
     $('#hostReceiving50').on('change', function () {
         cfg.oldCityId = '';
         renderEmployeeTable();
+        updateSponsoredSummary();
         loadCountries(listType(), '');
     });
 
