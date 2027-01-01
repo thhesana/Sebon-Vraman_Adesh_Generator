@@ -48,7 +48,7 @@
                         @if ((int) $row->allowance_type === \App\Models\InternationalTada::TYPE_SPONSORED)
                             <span class="badge badge-soft-success">Host / Sponsored</span>
                         @elseif ((int) $row->allowance_type === \App\Models\InternationalTada::TYPE_HALF)
-                            <span class="badge badge-soft-primary">50% Receiving</span>
+                            <span class="badge badge-soft-primary">50% Allowance</span>
                         @else
                             <span class="badge {{ $extra33 ? 'badge-soft-warning' : 'badge-soft-muted' }}">{{ $extra33 ? 'Extra 33%' : 'No Extra' }}</span>
                         @endif

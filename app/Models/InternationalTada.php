@@ -43,7 +43,7 @@ class InternationalTada extends Model
 
     public const TYPE_LABELS = [
         self::TYPE_GENERAL => 'General and 33% Extra Allowance',
-        self::TYPE_HALF => '50% Receiving Country',
+        self::TYPE_HALF => '50% Allowance',
         self::TYPE_SPONSORED => 'Host / Sponsored Country',
     ];
 

@@ -276,7 +276,7 @@ class ViewRenderingTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('/<option value="2"\s+selected>/', $html);
 
         $this->assertLessThan(strpos($html, 'id="countrySelect"'), strpos($html, 'id="allowanceType"'));
-        foreach (['Type a: General and 33% Extra Allowance', 'Type b: 50% Receiving Country', 'Type c: Host / Sponsored Country',
+        foreach (['Type a: General and 33% Extra Allowance', 'Type b: 50% Allowance', 'Type c: Host / Sponsored Country',
             'id="hostReceiving50"', 'name="host_receiving50"', 'id="sponsoredBox"', 'id="sponsoredDays"'] as $text) {
             $this->assertStringContainsString($text, $html);
         }
